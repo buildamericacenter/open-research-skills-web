@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SS4A budget line extracted from narrative",
+  "type": "object",
+  "required": [
+    "grant_type",
+    "activity_category",
+    "activity_name",
+    "component_name",
+    "ss4a_federal_request",
+    "ss4a_non_federal_match",
+    "total_ss4a_project_cost"
+  ],
+  "properties": {
+    "grant_type": {
+      "type": "string",
+      "enum": ["Planning and Demonstration", "Implementation"]
+    },
+    "activity_category": {
+      "type": "string",
+      "description": "Planning-Demo: Action Plan, Supplemental Planning, Demonstration/Pilot. Implementation: A Supplemental Action Plan Activities, B Planning Design Development, C Carrying Out Projects and Strategies."
+    },
+    "activity_name": {
+      "type": "string",
+      "description": "Parent activity, project, location, corridor, intersection, or strategy group."
+    },
+    "component_name": {
+      "type": "string",
+      "description": "Specific line item/component under the parent activity."
+    },
+    "location_or_project": {
+      "type": "string"
+    },
+    "safety_problem": {
+      "type": "string"
+    },
+    "action_plan_reference": {
+      "type": "string",
+      "description": "Required or strongly expected for Implementation activities."
+    },
+    "narrative_reference": {
+      "type": "string",
+      "description": "Section/page/paragraph of narrative where this item is described."
+    },
+    "deliverable_or_milestone": {
+      "type": "string"
+    },
+    "cost_basis": {
+      "type": "string",
+      "description": "Quantity x unit cost, labor rate/hours, vendor quote, engineering estimate, or allocation method."
+    },
+    "ss4a_federal_request": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ss4a_non_federal_match": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "total_ss4a_project_cost": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "other_federal_funds": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "other_federal_source": {
+      "type": "string"
+    },
+    "match_source": {
+      "type": "string"
+    },
+    "match_type": {
+      "type": "string",
+      "enum": ["cash", "in-kind", "mixed", "none", "unknown"]
+    },
+    "period_of_performance_status": {
+      "type": "string",
+      "enum": ["within period of performance", "pre-award/pre-obligation", "unknown"]
+    },
+    "eligibility_notes": {
+      "type": "string"
+    },
+    "review_status": {
+      "type": "string",
+      "enum": ["PASS", "WARN", "FAIL", "N/A"]
+    }
+  }
+}

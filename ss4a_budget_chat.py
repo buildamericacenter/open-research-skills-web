@@ -1,6 +1,7 @@
 import hashlib
 import os
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 from openai import OpenAI
@@ -10,7 +11,9 @@ from pydantic import BaseModel, Field
 from openai_skill_runner import SkillRunError
 
 
-ASSET_DIR = Path(__file__).resolve().parent / "assets" / "ss4a-budget"
+ASSET_DIR = Path(__file__).resolve().parent / "assets" / "ss4a-budget-source"
+TEXT_CONTEXT_SUFFIXES = {".md", ".json", ".yml", ".yaml", ".txt"}
+BINARY_CONTEXT_SUFFIXES = {".xlsx", ".docx"}
 
 
 class BudgetLine(BaseModel):
@@ -34,8 +37,31 @@ class BudgetChatTurn(BaseModel):
     budget_lines: list[BudgetLine] = Field(default_factory=list)
 
 
+@lru_cache(maxsize=1)
+def complete_text_context() -> str:
+    sections = []
+    for path in sorted(ASSET_DIR.rglob("*")):
+        if path.is_file() and path.suffix.lower() in TEXT_CONTEXT_SUFFIXES:
+            relative = path.relative_to(ASSET_DIR).as_posix()
+            sections.append(
+                f"\n===== BEGIN SS4A BUDGET SOURCE: {relative} =====\n"
+                f"{path.read_text(encoding='utf-8')}\n"
+                f"===== END SS4A BUDGET SOURCE: {relative} ====="
+            )
+    if not sections:
+        raise SkillRunError("The built-in SS4A Budget context is missing.")
+    return "\n".join(sections)
+
+
+def binary_context_files() -> list[Path]:
+    return [
+        path
+        for path in sorted(ASSET_DIR.rglob("*"))
+        if path.is_file() and path.suffix.lower() in BINARY_CONTEXT_SUFFIXES
+    ]
+
+
 def budget_chat_instructions() -> str:
-    skill = (ASSET_DIR / "SKILL.md").read_text(encoding="utf-8")
     return f"""You are the guided SS4A Budget assistant. Follow the pinned skill below.
 Ask one focused question at a time. First establish grant type, then scope, costs or total,
 Federal request, match amount/source, other Federal funds, and schedule. Use uploaded documents
@@ -51,8 +77,13 @@ activity group, because the official template has fixed rows. Whole dollars only
 match must equal project cost; other Federal funds stay separate. Set ready_to_generate only when
 grant type and defensible dollar allocations are available. Explicitly label assumptions.
 
-PINNED SKILL:
-{skill}
+The source bundle below is the complete, authoritative SS4A Budget context from the pinned
+GitHub commit. Follow every applicable rule, protocol, checklist, schema, test case, and output
+contract in it. The original Excel and Word files are attached to each request as additional
+authoritative context.
+
+COMPLETE PINNED SS4A BUDGET TEXT CONTEXT:
+{complete_text_context()}
 """
 
 
@@ -70,7 +101,18 @@ def process_budget_chat_turn(
     ]
     current_content: list[dict[str, str]] = [{"type": "input_text", "text": messages[-1]["content"]}]
     try:
-        for path in input_files:
+        context_files = binary_context_files()
+        current_content.append(
+            {
+                "type": "input_text",
+                "text": (
+                    "The following built-in files are authoritative SS4A Budget source context; "
+                    "user uploads, if any, follow them: "
+                    + ", ".join(path.relative_to(ASSET_DIR).as_posix() for path in context_files)
+                ),
+            }
+        )
+        for path in context_files + input_files:
             with path.open("rb") as handle:
                 uploaded = client.files.create(file=handle, purpose="user_data")
             uploaded_ids.append(uploaded.id)
@@ -122,7 +164,7 @@ def generate_budget_workbook(plan: BudgetChatTurn, output_dir: Path) -> tuple[Pa
         if implementation
         else "SS4A-FY26-Planning-Demo-Estimated-Budget_Template.xlsx"
     )
-    template = ASSET_DIR / template_name
+    template = ASSET_DIR / "templates" / template_name
     if not template.is_file():
         raise SkillRunError(f"The built-in SS4A template is missing: {template_name}")
     output_dir.mkdir(parents=True, exist_ok=True)

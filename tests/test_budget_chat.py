@@ -6,7 +6,12 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 
 import app as app_module
-from ss4a_budget_chat import BudgetChatTurn, BudgetLine
+from ss4a_budget_chat import (
+    BudgetChatTurn,
+    BudgetLine,
+    binary_context_files,
+    budget_chat_instructions,
+)
 
 
 class FakeAccountRepository:
@@ -44,6 +49,31 @@ class BudgetChatTests(unittest.TestCase):
         response = self.client.get("/skills/ss4a-budget/chat")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login?next=/skills/ss4a-budget/chat", response.headers["Location"])
+
+    def test_complete_github_skill_bundle_is_openai_context(self):
+        instructions = budget_chat_instructions()
+        for expected in (
+            "SKILL.md",
+            "references/nofo_budget_rules.md",
+            "references/template_maps.yml",
+            "schemas/budget_line.schema.json",
+            "checklists/budget_review_checklist.md",
+            "tests/budget_generation_test_cases.md",
+            "prompts/generate_complete_budget_from_narrative.md",
+        ):
+            self.assertIn(f"BEGIN SS4A BUDGET SOURCE: {expected}", instructions)
+
+        binary_names = {path.name for path in binary_context_files()}
+        self.assertEqual(
+            binary_names,
+            {
+                "SS4A-FY26-Implementation-Estimated-Budget_Template.xlsx",
+                "SS4A-FY26-Planning-Demo-Estimated-Budget_Template.xlsx",
+                "Gilbert_completed_planning_demo_budget.xlsx",
+                "PawneeCounty_completed_planning_demo_budget.xlsx",
+                "prompt.docx",
+            },
+        )
 
     def test_chat_turn_generates_downloadable_official_workbook(self):
         self.login()
@@ -95,6 +125,7 @@ class BudgetChatTests(unittest.TestCase):
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             download.content_type,
         )
+        download.close()
 
 
 if __name__ == "__main__":

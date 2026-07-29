@@ -1,0 +1,26 @@
+{
+  "package": "SS4A Budget Skill Package",
+  "version": "2.0.0",
+  "created_for": "Prepare, generate, and review FY26 SS4A budgets using DOT templates and project narratives",
+  "source_files": [
+    "SS4A-FY26-NOFO(2).pdf",
+    "SS4A-FY26-Implementation-Estimated-Budget_Template.xlsx",
+    "SS4A-FY26-Planning-Demo-Estimated-Budget_Template.xlsx",
+    "Gilbert_SS4A-FY26-Planning-Demo-Estimated-Budget_Template (1).xlsx",
+    "PawneeCounty_SS4A-FY26-Planning-Demo-Estimated-Budget(1).xlsx"
+  ],
+  "new_in_v2": [
+    "Excel budget workbook generation as required output for generation tasks",
+    "Worked example workbooks included in examples/",
+    "Narrative-to-budget generation protocol",
+    "Excel output contract",
+    "Planning/Demo completed-budget pattern",
+    "Excel generation QA checklist",
+    "Crosswalk and assumptions log templates",
+    "Test cases for validating behavior"
+  ],
+  "limitations": [
+    "Assumption-based budgets require applicant validation before submission",
+    "Examples are structure/format references, not cost databases"
+  ]
+}

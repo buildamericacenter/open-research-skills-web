@@ -1,0 +1,120 @@
+source_templates:
+  planning_demo:
+    file: templates/SS4A-FY26-Planning-Demo-Estimated-Budget_Template.xlsx
+    sheet: TEMPLATE
+    used_range: A1:E33
+    title_cell: A1
+    columns:
+      A: Activities
+      B: SS4A Federal Funding Request
+      C: SS4A Non-Federal Match
+      D: Total SS4A Project Cost
+      E: Other Federal Funds (if applicable)
+    sections:
+      action_plan:
+        title_row: 4
+        header_row: 5
+        parent_activity_rows: [6]
+        component_rows: [7, 8, 9]
+        subtotal_row: 10
+        formulas:
+          B6:E6: sum component rows 7:9
+          B10:E10: equals row 6
+      supplemental_planning:
+        title_row: 11
+        header_row: 12
+        parent_activity_rows: [13, 17]
+        component_rows: [14, 15, 16, 18, 19, 20]
+        subtotal_row: 21
+        formulas:
+          B13:E13: sum component rows 14:16
+          B17:E17: sum component rows 18:20
+          B21:E21: sum rows 13 and 17
+      demonstration_pilot:
+        title_row: 22
+        header_row: 23
+        parent_activity_rows: [24, 28]
+        component_rows: [25, 26, 27, 29, 30, 31]
+        subtotal_row: 32
+        formulas:
+          B24:E24: sum component rows 25:27
+          B28:E28: sum component rows 29:31
+          B32:E32: sum rows 24 and 28
+      total:
+        row: 33
+        formulas:
+          B33:E33: sum section subtotal rows 10, 21, 32
+    required_formula_checks:
+      - Parent activity rows equal sum of their component rows.
+      - Section subtotal rows equal sum of parent activity rows.
+      - Total row equals sum of all section subtotals.
+      - For every component row with cost, column D equals column B plus column C.
+      - Column E is tracked separately and is not included in column D.
+
+  implementation:
+    file: templates/SS4A-FY26-Implementation-Estimated-Budget_Template.xlsx
+    sheet: TEMPLATE
+    used_range: A1:E37
+    title_cell: A1
+    columns:
+      A: Activities
+      B: SS4A Federal Request
+      C: SS4A Non-Federal Match
+      D: Total SS4A Project Cost
+      E: Other Federal Funds (if applicable)
+    sections:
+      A_supplemental_action_plan_activities:
+        title_row: 4
+        header_row: 5
+        parent_activity_rows: [6, 10]
+        component_rows: [7, 8, 9, 11, 12, 13]
+        subtotal_row: 14
+        formulas:
+          B6:E6: sum component rows 7:9
+          B10:E10: sum component rows 11:13
+          B14:E14: sum rows 6 and 10
+      B_planning_design_development:
+        title_row: 15
+        header_row: 16
+        parent_activity_rows: [17, 21]
+        component_rows: [18, 19, 20, 22, 23, 24]
+        subtotal_row: 25
+        formulas:
+          B17:E17: sum component rows 18:20
+          B21:E21: sum component rows 22:24
+          B25:E25: sum rows 17 and 21
+      C_carrying_out_projects_and_strategies:
+        title_row: 26
+        header_row: 27
+        parent_activity_rows: [28, 32]
+        component_rows: [29, 30, 31, 33, 34, 35]
+        subtotal_row: 36
+        formulas:
+          B28:E28: sum component rows 29:31
+          B32:E32: sum component rows 33:35
+          B36:E36: sum rows 28 and 32
+      total:
+        row: 37
+        formulas:
+          B37:E37: sum section subtotal rows 14, 25, 36
+    required_formula_checks:
+      - Parent activity rows equal sum of their component rows.
+      - Section subtotal rows equal sum of parent activity rows.
+      - Total row equals sum of all section subtotals.
+      - For every component row with cost, column D equals column B plus column C.
+      - Column E is tracked separately and is not included in column D.
+      - For Implementation Valid Eval entries, Federal request subtotals for A/B/C equal rows B14, B25, and B36.
+
+
+worked_examples:
+  planning_demo_completed_examples:
+    - file: examples/Gilbert_completed_planning_demo_budget.xlsx
+      use: Formatting and structure reference for completed Planning/Demo budget output; not a unit-cost source.
+    - file: examples/PawneeCounty_completed_planning_demo_budget.xlsx
+      use: Formatting and structure reference for completed Planning/Demo budget output; not a unit-cost source.
+
+output_contract:
+  completed_workbook_required_for_generation_tasks: true
+  preserve_official_template_format: true
+  return_review_memo: true
+  return_crosswalk_and_assumptions_log_when_assumptions_are_used: true
