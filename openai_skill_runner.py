@@ -22,6 +22,16 @@ class SkillRunError(RuntimeError):
     pass
 
 
+def create_openai_client(api_key: str) -> OpenAI:
+    base_url = os.environ.get("OPENAI_BASE_URL", "https://us.api.openai.com/v1").strip()
+    return OpenAI(
+        api_key=api_key,
+        base_url=base_url or "https://us.api.openai.com/v1",
+        timeout=150.0,
+        max_retries=1,
+    )
+
+
 def load_skill_instructions(skill_id: str) -> str:
     if skill_id not in RUNNABLE_SS4A_SKILLS:
         raise SkillRunError("This skill is not enabled for OpenAI execution.")
@@ -67,7 +77,7 @@ PINNED SKILL INSTRUCTIONS:
 {skill_instructions}
 """
 
-    client = OpenAI(api_key=api_key, timeout=150.0, max_retries=1)
+    client = create_openai_client(api_key)
     uploaded_file_ids: list[str] = []
     content: list[dict[str, str]] = [{"type": "input_text", "text": user_request}]
 

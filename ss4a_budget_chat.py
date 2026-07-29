@@ -4,11 +4,10 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
-from openai import OpenAI
 from openpyxl import load_workbook
 from pydantic import BaseModel, Field
 
-from openai_skill_runner import SkillRunError
+from openai_skill_runner import SkillRunError, create_openai_client
 
 
 ASSET_DIR = Path(__file__).resolve().parent / "assets" / "ss4a-budget-source"
@@ -93,7 +92,7 @@ def process_budget_chat_turn(
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
         raise SkillRunError("OPENAI_API_KEY is not configured on the server.")
-    client = OpenAI(api_key=key, timeout=150.0, max_retries=1)
+    client = create_openai_client(key)
     uploaded_ids: list[str] = []
     api_input: list[dict[str, object]] = [
         {"role": item["role"], "content": [{"type": "input_text", "text": item["content"]}]}

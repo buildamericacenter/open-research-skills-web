@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import app as app_module
+import openai_skill_runner
 
 
 class FakeAccountRepository:
@@ -38,6 +39,18 @@ class AISkillRunnerPageTests(unittest.TestCase):
         response = self.client.get("/skills/run/ss4a-narrative")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login?next=/skills/run/ss4a-narrative", response.headers["Location"])
+
+    def test_openai_client_uses_required_us_regional_endpoint(self):
+        with patch.dict("os.environ", {"OPENAI_BASE_URL": "https://us.api.openai.com/v1"}):
+            with patch.object(openai_skill_runner, "OpenAI") as client_class:
+                openai_skill_runner.create_openai_client("test-key")
+
+        client_class.assert_called_once_with(
+            api_key="test-key",
+            base_url="https://us.api.openai.com/v1",
+            timeout=150.0,
+            max_retries=1,
+        )
 
     def test_enabled_skill_run_is_saved_and_rendered(self):
         self.login()
