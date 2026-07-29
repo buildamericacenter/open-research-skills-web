@@ -86,6 +86,21 @@ COMPLETE PINNED SS4A BUDGET TEXT CONTEXT:
 """
 
 
+def chat_history_input(messages: list[dict[str, str]]) -> list[dict[str, object]]:
+    return [
+        {
+            "role": item["role"],
+            "content": [
+                {
+                    "type": "output_text" if item["role"] == "assistant" else "input_text",
+                    "text": item["content"],
+                }
+            ],
+        }
+        for item in messages
+    ]
+
+
 def process_budget_chat_turn(
     messages: list[dict[str, str]], input_files: list[Path], account_id: int
 ) -> BudgetChatTurn:
@@ -94,10 +109,7 @@ def process_budget_chat_turn(
         raise SkillRunError("OPENAI_API_KEY is not configured on the server.")
     client = create_openai_client(key)
     uploaded_ids: list[str] = []
-    api_input: list[dict[str, object]] = [
-        {"role": item["role"], "content": [{"type": "input_text", "text": item["content"]}]}
-        for item in messages[:-1]
-    ]
+    api_input = chat_history_input(messages[:-1])
     current_content: list[dict[str, str]] = [{"type": "input_text", "text": messages[-1]["content"]}]
     try:
         context_files = binary_context_files()

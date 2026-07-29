@@ -11,6 +11,7 @@ from ss4a_budget_chat import (
     BudgetLine,
     binary_context_files,
     budget_chat_instructions,
+    chat_history_input,
 )
 
 
@@ -74,6 +75,16 @@ class BudgetChatTests(unittest.TestCase):
                 "prompt.docx",
             },
         )
+
+    def test_chat_history_uses_role_specific_responses_api_content_types(self):
+        history = chat_history_input(
+            [
+                {"role": "assistant", "content": "Which grant type?"},
+                {"role": "user", "content": "Planning and Demonstration"},
+            ]
+        )
+        self.assertEqual(history[0]["content"][0]["type"], "output_text")
+        self.assertEqual(history[1]["content"][0]["type"], "input_text")
 
     def test_chat_turn_generates_downloadable_official_workbook(self):
         self.login()
