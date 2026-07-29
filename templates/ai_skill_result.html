@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ run.skill_name }} Result{% endblock %}
+{% block content %}
+  <section class="section-heading">
+    <p class="eyebrow">Run {{ run.run_id }}</p>
+    <h1>{{ run.skill_name }} Result</h1>
+    <p>Generated {{ run.created_at }} with {{ run.model }}.</p>
+  </section>
+
+  <section class="metadata-strip" aria-label="Run metadata">
+    <div><span>Model</span><strong>{{ run.model }}</strong></div>
+    <div><span>Input Tokens</span><strong>{{ run.input_tokens or "—" }}</strong></div>
+    <div><span>Output Tokens</span><strong>{{ run.output_tokens or "—" }}</strong></div>
+    <div><span>Files</span><strong>{{ run.input_files|length }}</strong></div>
+  </section>
+
+  <section class="detail-panel ai-result-panel">
+    <h2>Generated Report</h2>
+    <pre>{{ run.output_text }}</pre>
+  </section>
+
+  <div class="detail-actions">
+    <a class="primary-action" href="{{ url_for('download_ai_skill_result', run_id=run.run_id) }}">Download Markdown</a>
+    <a class="secondary-action" href="{{ url_for('run_ai_skill', skill_id=run.skill_id) }}">Run Again</a>
+  </div>
+{% endblock %}

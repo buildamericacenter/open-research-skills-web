@@ -16,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 from npv_dcf import run_analysis
+from openai_skill_runner import RUNNABLE_SS4A_SKILLS, SkillRunError, execute_openai_skill
 from s3_storage import presigned_download_url, safe_s3_path, s3_bucket_name, upload_directory_to_s3, use_s3_storage
 
 
@@ -29,6 +30,8 @@ SUBMITTED_SKILLS_INDEX = DATA_DIR / "submitted_skills.json"
 SUBMITTED_SKILLS_UPLOAD_DIR = BASE_DIR / "uploads" / "submitted_skills"
 VALIDATION_UPLOAD_DIR = BASE_DIR / "uploads" / "validation_runs"
 VALIDATION_OUTPUT_DIR = BASE_DIR / "output"
+ALLOWED_SKILL_RUN_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md", ".json"}
+MAX_SKILL_RUN_FILES = 5
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "local-mvp-secret-key")
@@ -347,7 +350,7 @@ for ss4a_skill in SS4A_SKILLS:
             "skill_category": "grant-application",
             "parent_collection": "ss4a-grant-application-skills",
             "source_url": f"{SS4A_REPOSITORY_URL}/tree/main/skills/{ss4a_skill['id']}",
-            "executable": False,
+            "executable": ss4a_skill["id"] in RUNNABLE_SS4A_SKILLS,
         }
     )
 
@@ -913,7 +916,8 @@ def library():
 
 @app.route("/use-skills")
 def use_skills():
-    skills = all_library_skills()
+    skills = [skill for skill in all_library_skills() if not skill.get("is_collection")]
+    skills.extend(normalize_skill(skill) for skill in SS4A_SKILLS)
     return render_template(
         "use_skills.html",
         executable_skills=[skill for skill in skills if skill["executable"]],
@@ -1084,8 +1088,119 @@ def use_skill(skill_id: str):
         return redirect(url_for("library"))
     if skill_id == "npv-dcf":
         return redirect(url_for("npv_dcf_skill"))
+    if skill_id in RUNNABLE_SS4A_SKILLS:
+        return redirect(url_for("run_ai_skill", skill_id=skill_id))
     flash("This skill is listed for review. Execution will be added in a later MVP iteration.", "success")
     return redirect(url_for("library_skill_detail", skill_id=skill_id))
+
+
+def load_skill_run(run_id: str, account_id: int) -> dict[str, object] | None:
+    safe_run_id = secure_filename(run_id)
+    metadata_path = RESULT_DIR / safe_run_id / "run.json"
+    result_path = RESULT_DIR / safe_run_id / "result.md"
+    if not metadata_path.exists() or not result_path.exists():
+        return None
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    if int(metadata.get("account_id", 0)) != int(account_id):
+        return None
+    metadata["output_text"] = result_path.read_text(encoding="utf-8")
+    return metadata
+
+
+@app.route("/skills/run/<skill_id>", methods=["GET", "POST"])
+@login_required
+def run_ai_skill(skill_id: str):
+    skill = find_library_skill(skill_id)
+    if skill is None or skill_id not in RUNNABLE_SS4A_SKILLS:
+        flash("This skill is not enabled for OpenAI execution.", "error")
+        return redirect(url_for("library_skill_detail", skill_id=skill_id))
+
+    if request.method == "GET":
+        return render_template("run_ai_skill.html", skill=skill, error=None)
+
+    user_request = request.form.get("user_request", "").strip()
+    if len(user_request) < 20:
+        return render_template(
+            "run_ai_skill.html",
+            skill=skill,
+            error="Describe the grant task in at least 20 characters.",
+        ), 400
+
+    uploads = [upload for upload in request.files.getlist("input_files") if upload.filename]
+    if len(uploads) > MAX_SKILL_RUN_FILES:
+        return render_template(
+            "run_ai_skill.html",
+            skill=skill,
+            error=f"Upload no more than {MAX_SKILL_RUN_FILES} files per run.",
+        ), 400
+
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid4().hex[:8]
+    run_dir = RESULT_DIR / run_id
+    upload_dir = run_dir / "inputs"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    input_paths: list[Path] = []
+
+    try:
+        for upload in uploads:
+            filename = secure_filename(upload.filename)
+            if not filename or Path(filename).suffix.lower() not in ALLOWED_SKILL_RUN_EXTENSIONS:
+                raise ValueError(f"Unsupported file type: {upload.filename}")
+            path = upload_dir / filename
+            upload.save(path)
+            input_paths.append(path)
+
+        account_data = current_account()
+        result = execute_openai_skill(
+            skill_id=skill_id,
+            user_request=user_request,
+            input_files=input_paths,
+            account_id=int(account_data["account_id"]),
+        )
+    except ValueError as exc:
+        return render_template("run_ai_skill.html", skill=skill, error=str(exc)), 400
+    except SkillRunError as exc:
+        return render_template("run_ai_skill.html", skill=skill, error=str(exc)), 502
+
+    metadata = {
+        "run_id": run_id,
+        "account_id": int(account_data["account_id"]),
+        "skill_id": skill_id,
+        "skill_name": skill["name"],
+        "model": result["model"],
+        "response_id": result["response_id"],
+        "input_tokens": result.get("input_tokens"),
+        "output_tokens": result.get("output_tokens"),
+        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "input_files": [path.name for path in input_paths],
+    }
+    (run_dir / "result.md").write_text(str(result["output_text"]), encoding="utf-8")
+    (run_dir / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    return redirect(url_for("ai_skill_run_result", run_id=run_id))
+
+
+@app.route("/skill-runs/<run_id>")
+@login_required
+def ai_skill_run_result(run_id: str):
+    account_data = current_account()
+    run = load_skill_run(run_id, int(account_data["account_id"]))
+    if run is None:
+        flash("Skill run not found.", "error")
+        return redirect(url_for("use_skills"))
+    return render_template("ai_skill_result.html", run=run)
+
+
+@app.route("/skill-runs/<run_id>/download")
+@login_required
+def download_ai_skill_result(run_id: str):
+    account_data = current_account()
+    run = load_skill_run(run_id, int(account_data["account_id"]))
+    if run is None:
+        flash("Skill run not found.", "error")
+        return redirect(url_for("use_skills"))
+    return send_from_directory(RESULT_DIR / secure_filename(run_id), "result.md", as_attachment=True)
 
 
 @app.route("/skills/package/<skill_id>")

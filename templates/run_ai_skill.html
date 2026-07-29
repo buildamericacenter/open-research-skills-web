@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Run {{ skill.name }}{% endblock %}
+{% block content %}
+  <section class="section-heading">
+    <p class="eyebrow">AI-Assisted Grant Workflow</p>
+    <h1>Run {{ skill.name }}</h1>
+    <p>{{ skill.description }}</p>
+  </section>
+
+  {% if error %}
+    <div class="message error">{{ error }}</div>
+  {% endif %}
+
+  <form class="upload-form" method="post" enctype="multipart/form-data">
+    <label>
+      <span>What should this skill do?</span>
+      <textarea name="user_request" rows="8" required placeholder="Describe the grant type, applicant, task, desired output, and any constraints.">{{ request.form.get('user_request', '') }}</textarea>
+    </label>
+    <label>
+      <span>Supporting documents (optional, up to 5)</span>
+      <input type="file" name="input_files" multiple accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.json">
+      <small>Accepted: PDF, Word, Excel, CSV, text, Markdown, and JSON. Total request size is limited to 8 MB.</small>
+    </label>
+    <button type="submit">Run with OpenAI</button>
+  </form>
+
+  <section class="notes">
+    <h2>Before You Run</h2>
+    <p>Remove sensitive personal information unless it is necessary. AI output must be reviewed by the applicant and does not constitute official USDOT guidance or an award decision.</p>
+  </section>
+{% endblock %}

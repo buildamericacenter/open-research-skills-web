@@ -892,6 +892,28 @@ a {
   font: inherit;
 }
 
+.upload-form textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  resize: vertical;
+}
+
+.ai-result-panel {
+  margin: 28px 0 18px;
+}
+
+.ai-result-panel pre {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.65;
+}
+
 .publish-form textarea {
   resize: vertical;
 }
