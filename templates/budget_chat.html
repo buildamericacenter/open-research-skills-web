@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}SS4A Budget Chat{% endblock %}
+{% block content %}
+  <section class="section-heading compact-heading">
+    <p class="eyebrow">Guided Budget Builder</p>
+    <h1>SS4A Budget Chat</h1>
+    <p>Answer one question at a time. Upload a narrative, scope, estimates, or funding forms whenever helpful.</p>
+  </section>
+
+  {% if error %}<div class="message error">{{ error }}</div>{% endif %}
+
+  <section class="chatbox" aria-label="SS4A Budget conversation">
+    {% for message in chat.messages %}
+      <article class="chat-message chat-{{ message.role }}">
+        <strong>{{ "You" if message.role == "user" else "SS4A Budget Assistant" }}</strong>
+        <p>{{ message.content }}</p>
+      </article>
+    {% endfor %}
+  </section>
+
+  <form class="chat-composer" method="post" enctype="multipart/form-data">
+    <textarea name="message" rows="4" placeholder="Type your answer or budget question..."></textarea>
+    <label>
+      <span>Attach documents</span>
+      <input type="file" name="input_files" multiple accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.json">
+    </label>
+    <button type="submit">Send</button>
+  </form>
+
+  {% if chat.plan %}
+    <section class="notes">
+      <h2>Budget Readiness</h2>
+      <p>{{ "Ready to generate the official workbook." if chat.plan.ready_to_generate else "Continue the conversation to resolve missing budget information." }}</p>
+      {% if chat.plan.missing_information %}
+        <ul>{% for item in chat.plan.missing_information %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% endif %}
+      <form method="post" action="{{ url_for('generate_budget', chat_id=chat.chat_id) }}">
+        <button type="submit">Generate DOT Excel Workbook</button>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if chat.workbook %}
+    <section class="notes">
+      <h2>Generated Files</h2>
+      <div class="detail-actions">
+        <a class="primary-action" href="{{ url_for('download_budget_chat_file', chat_id=chat.chat_id, filename=chat.workbook) }}">Download Completed Excel Workbook</a>
+        <a class="secondary-action" href="{{ url_for('download_budget_chat_file', chat_id=chat.chat_id, filename=chat.review) }}">Download Budget Review</a>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

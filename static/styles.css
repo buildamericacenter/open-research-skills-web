@@ -914,6 +914,29 @@ a {
   line-height: 1.65;
 }
 
+.chatbox {
+  display: grid;
+  gap: 14px;
+  min-height: 320px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.chat-message {
+  width: min(78%, 720px);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.chat-message p { margin: 6px 0 0; white-space: pre-wrap; }
+.chat-user { justify-self: end; background: #eef6fb; }
+.chat-composer { display: grid; gap: 12px; margin-top: 14px; }
+.chat-composer textarea { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+
 .publish-form textarea {
   resize: vertical;
 }

@@ -17,6 +17,7 @@ from werkzeug.utils import secure_filename
 
 from npv_dcf import run_analysis
 from openai_skill_runner import RUNNABLE_SS4A_SKILLS, SkillRunError, execute_openai_skill
+from ss4a_budget_chat import BudgetChatTurn, generate_budget_workbook, process_budget_chat_turn
 from s3_storage import presigned_download_url, safe_s3_path, s3_bucket_name, upload_directory_to_s3, use_s3_storage
 
 
@@ -350,7 +351,7 @@ for ss4a_skill in SS4A_SKILLS:
             "skill_category": "grant-application",
             "parent_collection": "ss4a-grant-application-skills",
             "source_url": f"{SS4A_REPOSITORY_URL}/tree/main/skills/{ss4a_skill['id']}",
-            "executable": ss4a_skill["id"] in RUNNABLE_SS4A_SKILLS,
+            "executable": ss4a_skill["id"] in RUNNABLE_SS4A_SKILLS or ss4a_skill["id"] == "ss4a-budget",
         }
     )
 
@@ -1090,8 +1091,119 @@ def use_skill(skill_id: str):
         return redirect(url_for("npv_dcf_skill"))
     if skill_id in RUNNABLE_SS4A_SKILLS:
         return redirect(url_for("run_ai_skill", skill_id=skill_id))
+    if skill_id == "ss4a-budget":
+        return redirect(url_for("start_budget_chat"))
     flash("This skill is listed for review. Execution will be added in a later MVP iteration.", "success")
     return redirect(url_for("library_skill_detail", skill_id=skill_id))
+
+
+def budget_chat_dir(chat_id: str) -> Path:
+    return RESULT_DIR / "budget-chats" / secure_filename(chat_id)
+
+
+def load_budget_chat(chat_id: str, account_id: int) -> dict[str, object] | None:
+    path = budget_chat_dir(chat_id) / "chat.json"
+    if not path.exists():
+        return None
+    try:
+        chat = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return chat if int(chat.get("account_id", 0)) == int(account_id) else None
+
+
+def save_budget_chat(chat: dict[str, object]) -> None:
+    folder = budget_chat_dir(str(chat["chat_id"]))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "chat.json").write_text(json.dumps(chat, indent=2), encoding="utf-8")
+
+
+@app.route("/skills/ss4a-budget/chat")
+@login_required
+def start_budget_chat():
+    account_data = current_account()
+    chat_id = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + uuid4().hex[:8]
+    chat = {
+        "chat_id": chat_id,
+        "account_id": int(account_data["account_id"]),
+        "messages": [{"role": "assistant", "content": "Which FY 2026 SS4A grant type are you preparing: Planning and Demonstration, or Implementation?"}],
+        "plan": None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    save_budget_chat(chat)
+    return redirect(url_for("budget_chat", chat_id=chat_id))
+
+
+@app.route("/budget-chats/<chat_id>", methods=["GET", "POST"])
+@login_required
+def budget_chat(chat_id: str):
+    account_data = current_account()
+    chat = load_budget_chat(chat_id, int(account_data["account_id"]))
+    if chat is None:
+        flash("Budget chat not found.", "error")
+        return redirect(url_for("use_skills"))
+    error = None
+    if request.method == "POST":
+        message = request.form.get("message", "").strip()
+        uploads = [item for item in request.files.getlist("input_files") if item.filename]
+        if len(uploads) > MAX_SKILL_RUN_FILES:
+            error = f"Upload no more than {MAX_SKILL_RUN_FILES} files per message."
+        elif not message and not uploads:
+            error = "Enter a message or upload a supporting document."
+        else:
+            message = message or "Review the uploaded documents and continue the budget intake."
+            chat["messages"].append({"role": "user", "content": message})
+            upload_dir = budget_chat_dir(chat_id) / "inputs"
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            paths = []
+            try:
+                for upload in uploads[:MAX_SKILL_RUN_FILES]:
+                    filename = secure_filename(upload.filename)
+                    if not filename or Path(filename).suffix.lower() not in ALLOWED_SKILL_RUN_EXTENSIONS:
+                        raise ValueError(f"Unsupported file type: {upload.filename}")
+                    path = upload_dir / filename
+                    upload.save(path)
+                    paths.append(path)
+                turn = process_budget_chat_turn(chat["messages"], paths, int(account_data["account_id"]))
+                chat["messages"].append({"role": "assistant", "content": turn.assistant_message})
+                chat["plan"] = turn.model_dump()
+                save_budget_chat(chat)
+            except (ValueError, SkillRunError) as exc:
+                chat["messages"].pop()
+                error = str(exc)
+    return render_template("budget_chat.html", chat=chat, error=error)
+
+
+@app.route("/budget-chats/<chat_id>/generate", methods=["POST"])
+@login_required
+def generate_budget(chat_id: str):
+    account_data = current_account()
+    chat = load_budget_chat(chat_id, int(account_data["account_id"]))
+    if chat is None or not chat.get("plan"):
+        flash("Complete the budget intake before generating the workbook.", "error")
+        return redirect(url_for("budget_chat", chat_id=chat_id))
+    try:
+        plan = BudgetChatTurn.model_validate(chat["plan"])
+        workbook, review = generate_budget_workbook(plan, budget_chat_dir(chat_id) / "outputs")
+    except (ValueError, SkillRunError) as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("budget_chat", chat_id=chat_id))
+    chat["workbook"] = workbook.name
+    chat["review"] = review.name
+    save_budget_chat(chat)
+    return redirect(url_for("budget_chat", chat_id=chat_id))
+
+
+@app.route("/budget-chats/<chat_id>/files/<filename>")
+@login_required
+def download_budget_chat_file(chat_id: str, filename: str):
+    account_data = current_account()
+    chat = load_budget_chat(chat_id, int(account_data["account_id"]))
+    safe_name = secure_filename(filename)
+    if chat is None or safe_name not in {chat.get("workbook"), chat.get("review")}:
+        flash("Budget output not found.", "error")
+        return redirect(url_for("use_skills"))
+    return send_from_directory(budget_chat_dir(chat_id) / "outputs", safe_name, as_attachment=True)
 
 
 def load_skill_run(run_id: str, account_id: int) -> dict[str, object] | None:
