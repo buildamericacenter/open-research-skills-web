@@ -1,15 +1,19 @@
 import os
 import csv
+import hashlib
 import json
 import re
+import smtplib
 import zipfile
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
 from uuid import uuid4
 
 import pymysql
 from flask import Flask, Response, flash, redirect, render_template, request, send_from_directory, session, url_for
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pymysql.cursors import DictCursor
 from pymysql.err import IntegrityError, MySQLError
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -44,6 +48,12 @@ MYSQL_PORT = int(os.environ.get("MYSQL_PORT", "3306"))
 MYSQL_DATABASE = os.environ.get("MYSQL_DATABASE", "openresearchskills")
 MYSQL_USER = os.environ.get("MYSQL_USER", "open_research_dev")
 MYSQL_PASSWORD = os.environ.get("MYSQL_PASSWORD", "")
+SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "buildamericacenter@gmail.com")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER)
+PASSWORD_RESET_MAX_AGE = int(os.environ.get("PASSWORD_RESET_MAX_AGE", "3600"))
 
 
 MODULES = [
@@ -124,12 +134,65 @@ class AccountRepository:
                         (full_name, email.lower(), account_id),
                     )
 
+    def update_password(self, account_id: int, password_hash: str) -> None:
+        with self.connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE account SET password = %s WHERE account_id = %s",
+                    (password_hash, account_id),
+                )
+
 
 account_repository = AccountRepository()
 
 
 def password_hash(password: str) -> str:
     return generate_password_hash(password, method="pbkdf2:sha256", salt_length=8)
+
+
+def password_reset_token(account: dict[str, object]) -> str:
+    password_fingerprint = hashlib.sha256(str(account["password"]).encode("utf-8")).hexdigest()
+    return URLSafeTimedSerializer(app.config["SECRET_KEY"]).dumps(
+        {"account_id": int(account["account_id"]), "password_fingerprint": password_fingerprint},
+        salt="password-reset",
+    )
+
+
+def account_from_password_reset_token(token: str) -> dict[str, object] | None:
+    try:
+        data = URLSafeTimedSerializer(app.config["SECRET_KEY"]).loads(
+            token,
+            salt="password-reset",
+            max_age=PASSWORD_RESET_MAX_AGE,
+        )
+        account = account_repository.find_by_id(int(data["account_id"]))
+    except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
+        return None
+    if account is None:
+        return None
+    current_fingerprint = hashlib.sha256(str(account["password"]).encode("utf-8")).hexdigest()
+    if current_fingerprint != data.get("password_fingerprint"):
+        return None
+    return account
+
+
+def send_password_reset_email(recipient: str, reset_url: str) -> None:
+    if not SMTP_PASSWORD:
+        raise RuntimeError("SMTP_PASSWORD is not configured.")
+    message = EmailMessage()
+    message["Subject"] = "Reset your Open Research Skills password"
+    message["From"] = MAIL_FROM
+    message["To"] = recipient
+    message.set_content(
+        "We received a request to reset your Open Research Skills password.\n\n"
+        f"Reset your password: {reset_url}\n\n"
+        f"This link expires in {PASSWORD_RESET_MAX_AGE // 60} minutes. "
+        "If you did not request this, you can ignore this email."
+    )
+    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as smtp:
+        smtp.starttls()
+        smtp.login(SMTP_USER, SMTP_PASSWORD)
+        smtp.send_message(message)
 
 
 def current_account() -> dict[str, object] | None:
@@ -1482,6 +1545,58 @@ def login():
         return redirect(next_url)
 
     return render_template("login.html", error=None, form=form, next_url=next_url)
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    form = {"email": ""}
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        form["email"] = email
+        if not email or "@" not in email:
+            return render_template("forgot_password.html", error="Please enter a valid email address.", form=form), 400
+        try:
+            account_data = account_repository.find_by_email(email)
+            if account_data:
+                token = password_reset_token(account_data)
+                reset_url = url_for("reset_password", token=token, _external=True)
+                send_password_reset_email(str(account_data["email"]), reset_url)
+        except (RuntimeError, MySQLError, OSError, smtplib.SMTPException) as exc:
+            app.logger.exception("Unable to send password reset email")
+            return render_template(
+                "forgot_password.html",
+                error=f"Password reset email is temporarily unavailable: {exc}",
+                form=form,
+            ), 503
+        return render_template("forgot_password.html", error=None, form={"email": ""}, submitted=True)
+    return render_template("forgot_password.html", error=None, form=form, submitted=False)
+
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+def reset_password(token: str):
+    try:
+        account_data = account_from_password_reset_token(token)
+    except (RuntimeError, MySQLError):
+        account_data = None
+    if account_data is None:
+        return render_template("reset_password.html", error="This password reset link is invalid or has expired.", token=None), 400
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+        if len(password) < 8:
+            return render_template("reset_password.html", error="Password must be at least 8 characters.", token=token), 400
+        if password != confirm_password:
+            return render_template("reset_password.html", error="Passwords do not match.", token=token), 400
+        try:
+            account_repository.update_password(int(account_data["account_id"]), password_hash(password))
+        except (RuntimeError, MySQLError) as exc:
+            return render_template("reset_password.html", error=f"Account database is unavailable: {exc}", token=token), 503
+        session.clear()
+        flash("Password reset successfully. You can now sign in.", "success")
+        return redirect(url_for("login"))
+
+    return render_template("reset_password.html", error=None, token=token)
 
 
 @app.route("/logout")

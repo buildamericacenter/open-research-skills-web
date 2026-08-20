@@ -48,6 +48,26 @@ SECRET_KEY=<random-secret-key>
 
 Passwords are stored as PBKDF2 hashes in the `account.password` column.
 
+### Password reset email
+
+Forgot-password links are sent from `buildamericacenter@gmail.com` through Gmail SMTP. Create a Google App Password for that account (regular Gmail passwords are not accepted when 2-Step Verification is enabled), then configure:
+
+```text
+SMTP_PASSWORD=<google-app-password>
+```
+
+Optional email settings:
+
+```text
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=buildamericacenter@gmail.com
+MAIL_FROM=buildamericacenter@gmail.com
+PASSWORD_RESET_MAX_AGE=3600
+```
+
+Set the same values as environment variables in the production hosting service. Reset links expire after one hour by default and become invalid immediately after the password is changed.
+
 ## Deploy on Render Free
 
 1. Push this folder to a GitHub repository.

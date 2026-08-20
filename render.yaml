@@ -8,3 +8,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.6
+      - key: SMTP_USER
+        value: buildamericacenter@gmail.com
+      - key: MAIL_FROM
+        value: buildamericacenter@gmail.com
+      - key: SMTP_PASSWORD
+        sync: false

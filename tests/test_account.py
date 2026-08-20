@@ -36,17 +36,24 @@ class FakeAccountRepository:
         if password_hash:
             account["password"] = password_hash
 
+    def update_password(self, account_id, password_hash):
+        self.accounts[int(account_id)]["password"] = password_hash
+
 
 class AccountPageTests(unittest.TestCase):
     def setUp(self):
         self.original_repository = app_module.account_repository
+        self.original_send_reset_email = app_module.send_password_reset_email
         self.repository = FakeAccountRepository()
+        self.sent_emails = []
         app_module.account_repository = self.repository
+        app_module.send_password_reset_email = lambda recipient, url: self.sent_emails.append((recipient, url))
         app_module.app.config["TESTING"] = True
         self.client = app_module.app.test_client()
 
     def tearDown(self):
         app_module.account_repository = self.original_repository
+        app_module.send_password_reset_email = self.original_send_reset_email
 
     def test_account_requires_login(self):
         response = self.client.get("/account")
@@ -124,6 +131,44 @@ class AccountPageTests(unittest.TestCase):
         self.assertIn("New Name", body)
         self.assertIn("new@example.com", body)
         self.assertTrue(check_password_hash(account["password"], "newpass123"))
+
+    def test_forgot_password_sends_reset_link_and_resets_password(self):
+        account_id = self.repository.create("Grace Hopper", "grace@example.com", app_module.password_hash("oldpass123"))
+
+        response = self.client.post("/forgot-password", data={"email": "grace@example.com"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("password reset link has been sent", response.get_data(as_text=True))
+        self.assertEqual(self.sent_emails[0][0], "grace@example.com")
+        reset_path = self.sent_emails[0][1].split("http://localhost", 1)[1]
+
+        response = self.client.post(
+            reset_path,
+            data={"password": "newpass123", "confirm_password": "newpass123"},
+            follow_redirects=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Password reset successfully", response.get_data(as_text=True))
+        self.assertTrue(check_password_hash(self.repository.find_by_id(account_id)["password"], "newpass123"))
+
+    def test_reset_link_cannot_be_reused(self):
+        account_id = self.repository.create("Grace Hopper", "grace@example.com", app_module.password_hash("oldpass123"))
+        token = app_module.password_reset_token(self.repository.find_by_id(account_id))
+        reset_path = f"/reset-password/{token}"
+        self.client.post(reset_path, data={"password": "newpass123", "confirm_password": "newpass123"})
+
+        response = self.client.get(reset_path)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("invalid or has expired", response.get_data(as_text=True))
+
+    def test_forgot_password_does_not_reveal_unknown_email(self):
+        response = self.client.post("/forgot-password", data={"email": "unknown@example.com"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("password reset link has been sent", response.get_data(as_text=True))
+        self.assertEqual(self.sent_emails, [])
 
 
 if __name__ == "__main__":
